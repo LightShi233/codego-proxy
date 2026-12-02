@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import threading
 import time
 import uuid
@@ -27,32 +28,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = "/inference/go"
 LOG_PATH = "fake_go_endpoint.log"
+FIXTURE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "go-models.fixture.json")
 _lock = threading.Lock()
 
-MODELS = {
-    "object": "list",
-    "data": [
-        {
-            "id": "hy3",
-            "object": "model",
-            "owned_by": "opencode",
-            "type": "chat",
-            "modalities": {"input": ["text"], "output": ["text"]},
-            "limit": {"context": 1000000, "output": 8192},
-        },
-        {
-            "id": "deepseek-v4.1-flash",
-            "object": "model",
-            "owned_by": "opencode",
-            "type": "chat",
-            "modalities": {
-                "input": ["text", "image/jpeg", "image/png", "image/gif", "image/webp"],
-                "output": ["text"],
-            },
-            "limit": {"context": 1000000, "output": 384000},
-        },
-    ],
-}
+
+def _load_models() -> dict:
+    # Serve the real gateway's 35-model snapshot captured from
+    # https://opencode.ai/inference/go/v1/models so the dashboard shows a
+    # realistic catalog without contacting upstream.
+    try:
+        with open(FIXTURE_PATH, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            return {"object": "list", "data": data["data"]}
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {"object": "list", "data": []}
+
+
+MODELS = _load_models()
 
 USAGE = {
     "usage": {
@@ -121,14 +115,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = self.path.split("?", 1)[0]
         body = b""
-        # The real gateway serves the model directory publicly and does not
-        # require a session on it; only chat carries the full contract.
+        # The real gateway serves the model directory publicly with no header
+        # contract; only chat and usage carry it.
         if path == f"{BASE}/v1/models":
-            ok, reason = self._check_contract(require_session=False)
-            self._record(path, body, "allow" if ok else "deny", reason)
-            if not ok:
-                self._send_json(403, _err("forbidden", reason))
-                return
+            self._record(path, body, "allow", "public model directory")
             self._send_json(200, MODELS)
             return
         if path == f"{BASE}/v1/usage":

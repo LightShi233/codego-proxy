@@ -8,21 +8,22 @@ import (
 
 	"github.com/LightShi233/codego-proxy/internal/config"
 	"github.com/LightShi233/codego-proxy/internal/server"
+	"github.com/LightShi233/codego-proxy/internal/version"
 )
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	cfg := config.Load()
-	if cfg.APIKey == "" {
-		logger.Warn("OPENCODE_API_KEY is empty; upstream requests will be rejected with 401")
-	}
-
-	srv, err := server.New(cfg)
+	store, err := config.LoadStore(config.DefaultPath())
 	if err != nil {
-		logger.Error("failed to build server", "error", err)
+		logger.Error("failed to load settings", "error", err)
 		os.Exit(1)
 	}
+	cfg := store.Get()
+	if cfg.APIKey == "" {
+		logger.Warn("no OpenCode Go API key configured yet; open the dashboard to add one")
+	}
 
+	srv := server.New(store)
 	httpServer := &http.Server{
 		Addr:              cfg.Addr(),
 		Handler:           srv.Handler(),
@@ -31,11 +32,11 @@ func main() {
 		WriteTimeout: 0,
 		IdleTimeout:  120 * time.Second,
 	}
-	logger.Info("qoder-go-proxy starting",
-		"addr", "http://"+cfg.Addr()+"/v1",
+	logger.Info("qoder-shim-opencode-go starting",
+		"version", version.Version,
+		"addr", "http://"+cfg.Addr(),
+		"dashboard", "http://"+cfg.Addr()+"/dashboard",
 		"upstream", cfg.UpstreamBase,
-		"egress", cfg.Egress,
-		"requireKey", cfg.ProxyKey != "",
 	)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("server stopped", "error", err)

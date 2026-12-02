@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/LightShi233/codego-proxy/internal/config"
 	"github.com/LightShi233/codego-proxy/internal/egress"
@@ -16,32 +15,16 @@ import (
 
 // Server routes OpenAI-compatible calls to the OpenCode Go gateway.
 type Server struct {
-	cfg     config.Config
-	client  *upstream.Client
+	store   *config.Store
 	maxBody int64
+	logs    *LogRing
 }
 
-// New builds a server. The upstream HTTP client honours the configured egress.
-func New(cfg config.Config) (*Server, error) {
-	base := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		MaxIdleConns:        100,
-		MaxIdleConnsPerHost: 20,
-		IdleConnTimeout:     90 * time.Second,
-	}
-	proxy, err := egress.Parse(cfg.Egress)
-	if err != nil {
-		return nil, err
-	}
-	transport, err := proxy.Transport(base)
-	if err != nil {
-		return nil, err
-	}
-	return &Server{
-		cfg:     cfg,
-		client:  upstream.New(cfg.UpstreamBase, cfg.APIKey, &http.Client{Transport: transport}),
-		maxBody: httputil.MaxJSONBodyBytes,
-	}, nil
+// New builds a server bound to a settings store. Upstream clients are rebuilt
+// per request from the current settings, so secrets and egress changes apply
+// immediately without a restart.
+func New(store *config.Store) *Server {
+	return &Server{store: store, maxBody: httputil.MaxJSONBodyBytes, logs: NewLogRing(256)}
 }
 
 // Handler returns the root mux.
@@ -54,27 +37,54 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /chat/completions", s.handleChat)
 	mux.HandleFunc("GET /v1/usage", s.handleUsage)
 	mux.HandleFunc("GET /usage", s.handleUsage)
+	mux.HandleFunc("GET /dashboard", s.handleDashboard)
+	mux.HandleFunc("GET /dashboard/{$}", s.handleDashboard)
+	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
+	mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
+	mux.HandleFunc("GET /api/status", s.handleStatus)
+	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	return mux
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+func (s *Server) client() *upstream.Client {
+	cfg := s.store.Get()
+	transport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 20,
+		IdleConnTimeout:     0,
+	}
+	if proxy, err := egress.Parse(cfg.Egress); err == nil {
+		if t, err := proxy.Transport(transport); err == nil {
+			transport = t
+		}
+	}
+	return upstream.New(cfg.UpstreamBase, cfg.APIKey, &http.Client{Transport: transport})
 }
 
-// authorize gates local access. When no proxy key is configured, the incoming
-// bearer is treated as the upstream key and passed through; when one is
-// configured, the bearer must match it and the upstream key comes from
-// OPENCODE_API_KEY.
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	cfg := s.store.Get()
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
+		"status":   "ok",
+		"upstream": cfg.UpstreamBase,
+		"hasKey":   cfg.APIKey != "",
+	})
+}
+
+// authorize gates local access. With no proxy key configured the incoming
+// bearer is treated as the upstream key; otherwise it must match the proxy key
+// and the upstream key comes from settings.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (upstreamKey string, ok bool) {
+	cfg := s.store.Get()
 	incoming := httputil.BearerToken(r)
 	if incoming == "" {
 		incoming = strings.TrimSpace(r.Header.Get("X-API-Key"))
 	}
-	if s.cfg.ProxyKey == "" {
+	if cfg.ProxyKey == "" {
 		return incoming, true
 	}
-	if incoming == s.cfg.ProxyKey {
-		return s.cfg.APIKey, true
+	if incoming == cfg.ProxyKey {
+		return cfg.APIKey, true
 	}
 	httputil.WriteJSON(w, http.StatusUnauthorized, errorBody("missing or invalid proxy API key", "authentication_error"))
 	return "", false
@@ -99,10 +109,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	sessionKey, _ := sessionpin.Key(r.Header, upstream.DecodePromptCacheKey(body), messagesOf(body))
 	session := upstream.SessionID(sessionKey)
+	model := upstream.DecodeModelID(body)
 
-	ctx := r.Context()
-	resp, err := s.client.Do(ctx, http.MethodPost, s.client.ChatCompletionsURL(), body, session, upstreamKey)
+	client := s.client()
+	resp, err := client.Do(r.Context(), http.MethodPost, client.ChatCompletionsURL(), body, session, upstreamKey)
 	if err != nil {
+		s.logs.Add(LogEntry{Model: model, Status: 0, Error: err.Error()})
 		httputil.WriteJSON(w, http.StatusBadGateway, errorBody(err.Error(), "upstream_error"))
 		return
 	}
@@ -110,6 +122,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	if resp.StatusCode >= 400 {
 		upErr := upstream.ReadError(resp)
+		s.logs.Add(LogEntry{Model: model, Session: session, Status: resp.StatusCode, Error: upErr.Message})
 		status := resp.StatusCode
 		if status < 400 || status > 599 {
 			status = http.StatusBadGateway
@@ -118,6 +131,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.logs.Add(LogEntry{Model: model, Session: session, Status: resp.StatusCode, Stream: isSSE(resp.Header)})
 	copyUpstreamHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	relay(w, resp.Body)
@@ -129,7 +143,8 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.client.Do(r.Context(), http.MethodGet, s.client.ModelsURL(), nil, "", upstreamKey)
+	client := s.client()
+	resp, err := client.Do(r.Context(), http.MethodGet, client.ModelsURL(), nil, "", upstreamKey)
 	if err != nil {
 		httputil.WriteJSON(w, http.StatusBadGateway, errorBody(err.Error(), "upstream_error"))
 		return
@@ -146,7 +161,8 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.client.Do(r.Context(), http.MethodGet, s.client.UsageURL(), nil, "", upstreamKey)
+	client := s.client()
+	resp, err := client.Do(r.Context(), http.MethodGet, client.UsageURL(), nil, "", upstreamKey)
 	if err != nil {
 		httputil.WriteJSON(w, http.StatusBadGateway, errorBody(err.Error(), "upstream_error"))
 		return
@@ -168,6 +184,10 @@ func copyUpstreamHeaders(dst, src http.Header) {
 	if dst.Get("Content-Type") == "" {
 		dst.Set("Content-Type", "application/json; charset=utf-8")
 	}
+}
+
+func isSSE(h http.Header) bool {
+	return strings.Contains(strings.ToLower(h.Get("Content-Type")), "text/event-stream")
 }
 
 // relay copies the upstream body to the client, flushing after each chunk so

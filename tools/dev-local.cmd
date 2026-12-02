@@ -20,7 +20,7 @@ start "fake-go" cmd /c "cd /d %~dp0.. && python tools\fake_go_endpoint.py --port
 timeout /t 2 /nobreak >nul
 
 echo [2/2] starting proxy on 32127 -> 32128 ...
-start "qoder-go-proxy" cmd /c "cd /d %~dp0.. && go run .\cmd\qoder-go-proxy"
+start "qoder-shim-opencode-go" cmd /c "cd /d %~dp0.. && go run .\cmd\qoder-shim-opencode-go"
 
 echo.
 echo   Qoder Base URL : http://127.0.0.1:32127/v1

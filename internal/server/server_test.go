@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,15 +13,18 @@ import (
 
 func newTestServer(t *testing.T, upstreamURL string) *Server {
 	t.Helper()
-	srv, err := New(config.Config{
-		UpstreamBase: upstreamURL,
-		APIKey:       "oc_sk_test",
-		ProxyKey:     "",
-	})
+	st, err := config.LoadStore(filepath.Join(t.TempDir(), "qgp-config.json"))
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		t.Fatalf("LoadStore: %v", err)
 	}
-	return srv
+	_ = st.Update(config.Settings{
+		Host:            "127.0.0.1",
+		Port:            0,
+		UpstreamBase:    upstreamURL,
+		APIKey:          "oc_sk_test",
+		UpstreamTimeout: "30s",
+	})
+	return New(st)
 }
 
 func TestChatForwardsSessionAndRelaysSSE(t *testing.T) {
@@ -57,7 +61,7 @@ func TestChatForwardsSessionAndRelaysSSE(t *testing.T) {
 	if strings.Contains(gotSession, "conversation-42") {
 		t.Fatalf("session leaked plaintext key: %q", gotSession)
 	}
-	if gotUA != "qoder-go-proxy/0.1.0" {
+	if gotUA != "qoder-shim-opencode-go/0.1.0" {
 		t.Fatalf("user-agent = %q", gotUA)
 	}
 	if gotAuth != "Bearer oc_sk_test" {
@@ -113,14 +117,45 @@ func TestUpstreamErrorStatusIsPreserved(t *testing.T) {
 }
 
 func TestProxyKeyIsEnforced(t *testing.T) {
-	srv, err := New(config.Config{UpstreamBase: "http://127.0.0.1:1", APIKey: "k", ProxyKey: "secret"})
+	st, err := config.LoadStore(filepath.Join(t.TempDir(), "qgp-config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = st.Update(config.Settings{Host: "127.0.0.1", Port: 0, UpstreamBase: "http://127.0.0.1:1", APIKey: "k", ProxyKey: "secret"})
+	srv := New(st)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`))
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestSettingsRoundTripMasksKey(t *testing.T) {
+	st, err := config.LoadStore(filepath.Join(t.TempDir(), "qgp-config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Update(config.Settings{Host: "127.0.0.1", Port: 8000, UpstreamBase: "https://x", APIKey: "oc_sk_secret"})
+	srv := New(st)
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
+	if strings.Contains(rec.Body.String(), "oc_sk_secret") {
+		t.Fatalf("settings leaked key: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"apiKeySet":true`) {
+		t.Fatalf("apiKeySet missing: %s", rec.Body.String())
+	}
+
+	// PUT with an empty apiKey must not clear the stored key.
+	rec = httptest.NewRecorder()
+	put := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"port":8001}`))
+	srv.Handler().ServeHTTP(rec, put)
+	if st.Get().APIKey != "oc_sk_secret" {
+		t.Fatalf("empty patch cleared key: %q", st.Get().APIKey)
+	}
+	if st.Get().Port != 8001 {
+		t.Fatalf("port not updated: %d", st.Get().Port)
 	}
 }
