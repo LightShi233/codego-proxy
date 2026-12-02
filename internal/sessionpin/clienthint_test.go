@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/wnddd839/codebuddy-proxy/internal/sessionpin"
+	"github.com/LightShi233/codego-proxy/internal/sessionpin"
 )
 
 // 本文件固化各 agent 的「请求头特征 → 客户端类型」识别规则。

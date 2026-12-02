@@ -40,3 +40,6 @@ proxy-usage*.json
 
 # frontend dependencies
 web/node_modules/
+
+# local fake-gateway log
+fake_go_endpoint.log

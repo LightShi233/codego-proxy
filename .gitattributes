@@ -21,3 +21,6 @@
 
 go-codebuddy/releases/codebuddy-proxy-* binary
 *.exe binary
+# Force LF for the fake-gateway script and cmd.
+tools/fake_go_endpoint.py text eol=lf
+tools/dev-local.cmd text eol=crlf

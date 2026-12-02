@@ -1,3 +1,3 @@
-module github.com/wnddd839/codebuddy-proxy
+module github.com/LightShi233/codego-proxy
 
-go 1.26.4
+go 1.27.4

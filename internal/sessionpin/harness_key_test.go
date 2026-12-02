@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/wnddd839/codebuddy-proxy/internal/sessionpin"
+	"github.com/LightShi233/codego-proxy/internal/sessionpin"
 )
 
 // 本文件固化 DeepSeek Harness 的会话键规则。

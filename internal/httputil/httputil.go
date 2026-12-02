@@ -245,6 +245,7 @@ func ReadJSONLimited(r *http.Request, dst any, limit int64) error {
 	return err
 }
 
+// BearerToken returns the bearer token from the Authorization header, or "".
 func BearerToken(r *http.Request) string {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
 	if auth == "" {
@@ -289,4 +290,25 @@ func NormalizePath(path string) string {
 		return strings.TrimRight(path, "/")
 	}
 	return path
+}
+
+// ReadAllLimited reads at most limit bytes from the request body and reports
+// ErrBodyTooLarge when the body exceeds it. Used by the verbatim passthrough
+// path, which needs the raw bytes rather than a JSON decode.
+func ReadAllLimited(r *http.Request, limit int64) ([]byte, error) {
+	defer r.Body.Close()
+	if limit <= 0 {
+		limit = MaxJSONBodyBytes
+	}
+	if r.ContentLength > limit {
+		return nil, ErrBodyTooLarge
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, ErrBodyTooLarge
+	}
+	return raw, nil
 }

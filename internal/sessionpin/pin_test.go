@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wnddd839/codebuddy-proxy/internal/sessionpin"
+	"github.com/LightShi233/codego-proxy/internal/sessionpin"
 )
 
 func TestKeyPrefersSessionHeader(t *testing.T) {

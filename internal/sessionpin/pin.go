@@ -54,6 +54,10 @@ const (
 //
 // opencode 的 X-Opencode-Session 值是 ses_<64hex>，全局唯一且稳定，
 // 单独即可作为会话键。
+//
+// Session-Id（无 X 前缀）排在最后：Qoder 的 OpenAI 兼容适配器固定发送
+// 该头（Go 规范化为 Session-Id），值是会话 UUID，跨轮稳定，正是 OpenCode
+// Go 需要的路由键。
 var sessionHeaders = []string{
 	"X-Session-Id",
 	"X-Opencode-Session",
