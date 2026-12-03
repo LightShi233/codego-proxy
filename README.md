@@ -32,7 +32,7 @@ Qoder 的 OpenAI 兼容请求，补齐这两个头，原样转发到 Go 网关�
 go run ./cmd/qoder-shim-opencode-go
 ```
 
-打开 <http://127.0.0.1:32126/dashboard>，在「配置」页填 OpenCode Go API Key 与网关地址，
+打开 <http://127.0.0.1:32130/dashboard>，在「配置」页填 OpenCode Go API Key 与网关地址，
 保存即生效（写入可执行文件同目录的 `qgp-config.json`），**不需要设置环境变量、不需要重启**。
 
 首次运行若未配置 Key，环境变量会作为初始值兜底（`OPENCODE_API_KEY` 等），之后以文件为准。
@@ -43,7 +43,7 @@ go run ./cmd/qoder-shim-opencode-go
 
 | 字段 | 值 |
 |------|-----|
-| Base URL | `http://127.0.0.1:32126/v1` |
+| Base URL | `http://127.0.0.1:32130/v1` |
 | API Key | 未设本地访问密钥时：直接填 `oc_sk_...`（透传给上游）；设了则填本地密钥 |
 | Type / Protocol | `openai-compatible` / `openai` |
 | Model | 网关模型 id，如 `hy3`、`deepseek-v4.1-flash`（以 dashboard「模型」页为准） |

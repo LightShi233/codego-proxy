@@ -15,9 +15,9 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
-      '/api': { target: 'http://127.0.0.1:32126', changeOrigin: true },
-      '/v1': { target: 'http://127.0.0.1:32126', changeOrigin: true },
-      '/health': { target: 'http://127.0.0.1:32126', changeOrigin: true },
+      '/api': { target: 'http://127.0.0.1:32130', changeOrigin: true },
+      '/v1': { target: 'http://127.0.0.1:32130', changeOrigin: true },
+      '/health': { target: 'http://127.0.0.1:32130', changeOrigin: true },
     },
   },
   build: {
