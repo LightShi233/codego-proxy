@@ -44,3 +44,22 @@ func TestTotalsCacheHitPct(t *testing.T) {
 		t.Fatalf("pct %v", got.CacheHitPct)
 	}
 }
+
+func TestRelayStreamCapturesLateUsage(t *testing.T) {
+	// Build a stream > 64KB of content frames followed by the usage chunk.
+	var b strings.Builder
+	pad := strings.Repeat("x", 512)
+	for i := 0; i < 300; i++ {
+		b.WriteString("data: {\"choices\":[{\"delta\":{\"content\":\"" + pad + "\"}}]}\n\n")
+	}
+	b.WriteString("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5000,\"completion_tokens\":42,\"prompt_tokens_details\":{\"cached_tokens\":4096}}}\n\n")
+	b.WriteString("data: [DONE]\n\n")
+	rec := httptest.NewRecorder()
+	u, ok := relayStream(rec, strings.NewReader(b.String()))
+	if !ok {
+		t.Fatal("usage beyond 64KB not captured")
+	}
+	if u.PromptTokens != 5000 || u.CachedTokens != 4096 || u.CompletionTokens != 42 {
+		t.Fatalf("usage %+v", u)
+	}
+}

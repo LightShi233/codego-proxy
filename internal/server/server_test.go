@@ -76,7 +76,7 @@ func TestChatForwardsSessionAndRelaysSSE(t *testing.T) {
 	if strings.Contains(gotSession, "conversation-42") {
 		t.Fatalf("session leaked plaintext key: %q", gotSession)
 	}
-	if gotUA != "qoder-shim-opencode-go/0.1.0" {
+	if gotUA != "qoder-shim-opencode-go/0.2.0" {
 		t.Fatalf("user-agent = %q", gotUA)
 	}
 	if gotAuth != "Bearer oc_sk_test" {

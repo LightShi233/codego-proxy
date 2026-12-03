@@ -151,10 +151,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 }
 
 // relayStream copies SSE frames to the client while scanning them for the
-// final usage chunk, returning the reported token accounting.
+// final usage chunk, returning the reported token accounting. The usage chunk
+// arrives last, so only a trailing window of the stream is retained.
 func relayStream(w http.ResponseWriter, body io.Reader) (Usage, bool) {
 	flusher, _ := w.(http.Flusher)
-	var captured []byte
+	var tail []byte
+	const tailMax = 64 * 1024
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
@@ -165,15 +167,16 @@ func relayStream(w http.ResponseWriter, body io.Reader) (Usage, bool) {
 			if flusher != nil {
 				flusher.Flush()
 			}
-			if len(captured) < 64*1024 {
-				captured = append(captured, buf[:n]...)
+			tail = append(tail, buf[:n]...)
+			if len(tail) > tailMax {
+				tail = tail[len(tail)-tailMax:]
 			}
 		}
 		if err != nil {
 			break
 		}
 	}
-	return extractUsageFromSSE(captured)
+	return extractUsageFromSSE(tail)
 }
 
 // relayJSON buffers a non-streaming response body so usage can be parsed, then

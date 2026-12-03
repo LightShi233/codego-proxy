@@ -26,7 +26,7 @@ const DefaultBaseURL = "https://opencode.ai/inference/go"
 
 // UserAgent is what the gateway sees. OpenCode Go rejects generic SDK or
 // HTTP-library user agents, so it names this proxy explicitly.
-const UserAgent = "qoder-shim-opencode-go/0.1.0"
+const UserAgent = "qoder-shim-opencode-go/0.2.0"
 
 // Client is a thin OpenAI-compatible client bound to one API key and base URL.
 type Client struct {

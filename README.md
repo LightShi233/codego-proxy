@@ -1,13 +1,15 @@
 # qoder-shim-opencode-go
 
-> **状态：WIP / UNTESTED。** 尚未用真实 OpenCode Go 账号跑通端到端计费请求。
-> 代码可编译、单测通过、已用假网关验证头链路，但真实 key 的对话与图片未验证。
+> **状态：0.2.0，已用真实 OpenCode Go 账号跑通端到端对话。** 真实 key 下多轮对话
+> 正常返回，prompt 缓存命中率实测 87%–97%；模型目录、PIN 锁定/解锁、dashboard
+> 均已验证。仍未实测的部分见文末「验证到什么程度」。
 
 把 [OpenCode Go](https://opencode.ai/docs/go/) 接到 Qoder 的本地轻量 shim。
 
 Qoder 的自定义 provider 不能加自定义请求头，而 OpenCode Go 要求每个请求带上
 `x-opencode-session` 和一个非通用 SDK 名的 `User-Agent`。本 shim 在本地收
-Qoder 的 OpenAI 兼容请求，补齐这两个头，原样转发到 Go 网关。
+Qoder 的 OpenAI 兼容请求，补齐这两个头，原样转发到 Go 网关，并把上游 `usage`
+里的缓存数据统计出来。
 
 ## 它做什么 / 不做什么
 
@@ -16,10 +18,11 @@ Qoder 的 OpenAI 兼容请求，补齐这两个头，原样转发到 Go 网关�
 - `POST /v1/chat/completions` → `<base>/openai/v1/chat/completions`，**请求体字节级透传**
   （包括多模态 `image_url` base64，不解析、不限制图片大小）
 - 把 Qoder 的 `Session-Id` 头（会话 UUID）哈希成稳定的 `x-opencode-session: ses_...`
-- 覆盖 `User-Agent: qoder-shim-opencode-go/0.1.0`
+- 覆盖 `User-Agent: qoder-shim-opencode-go/0.2.0`
 - SSE 增量透传，边收边 flush，不改写帧
-- `GET /v1/models`、`GET /v1/usage` 直通网关
-- 内置 dashboard：配置、状态、请求日志、模型目录
+- 解析上游 `usage`（JSON 体与 SSE 末帧），统计 prompt 缓存命中率
+- `GET /v1/models`（公开，免本地密钥）、`GET /v1/usage` 直通网关
+- 内置 dashboard：概览、配置、模型目录、请求日志（含缓存命中率）
 
 不做：
 
@@ -57,10 +60,10 @@ AES-256-GCM 密钥加密后写入 `qgp-config.json`，**PIN 本身不落盘**。
 
 ## Dashboard
 
-- **概览**：上游/监听/成功/失败计数、最近请求
+- **概览**：缓存命中率、成功/失败计数、最近请求（含每条 cached/输入）
 - **配置**：API Key、PIN 解锁/设置、网关地址、超时、监听、本地访问密钥（首次设 PIN 自动随机生成，可复制/重新生成）、出口代理；含一键复制的 Qoder Base URL
 - **模型**：网关实时目录（含视觉/上下文/输出上限）
-- **请求日志**：最近 256 条，内存态
+- **请求日志**：最近 256 条，内存态，显示 `缓存/输入`、输出、状态
 
 ## 环境变量（仅首次初始化）
 
@@ -96,11 +99,24 @@ go build ./...
 
 ## 验证到什么程度
 
-- `go build` / `go vet` / `go test` 通过
-- 单测：会话头映射与跨轮稳定、请求体不变、SSE 透传、错误透传、本地鉴权、设置掩码往返
-- 假网关端到端：模型目录、SSE 对话、多模态 282 字节原样、session 跨轮稳定、缺头 403
-- Dashboard：概览/配置/模型/日志四页实机渲染验证，配置落盘与热生效验证
-- **未做**：真实 `oc_sk_` key 的对话与图片
+已验证：
+
+- `go build` / `go vet` / `go test` 通过；linux/amd64、linux/arm64、linux/386、
+  windows/amd64、darwin/arm64 交叉编译通过（纯标准库，无平台专属代码）
+- 单测：会话头映射与跨轮稳定、请求体不变、SSE 透传、错误透传、本地鉴权、
+  设置掩码往返、usage 解析（含 >64KB 长流末帧）、命中率计算
+- **真实 key 端到端**：Qoder → shim → OpenCode Go，多轮对话 200；模型目录 36 个；
+  实测缓存命中率 87.5%（单轮最高 96.8%）
+- 假网关：头契约（缺 session/UA/鉴权即 403）、多模态请求体逐字节原样、session 稳定
+- PIN 加密：磁盘无明文 key、重启锁定、错 PIN 401、对 PIN 解锁、自动随机本地密钥
+- Dashboard：概览/配置/模型/日志实机渲染，配置落盘与热生效
+
+尚未实测：
+
+- 真实 key 下的**图片多模态**（仅假网关验证了请求体透传）
+- **子代理**请求：代码分析确认继承父会话 session id（同一 `x-opencode-session`），
+  但未在真实链路上跑子代理任务实测
+- Linux 上仅交叉编译，未在 Linux 实机运行
 
 ## 来源与许可
 
