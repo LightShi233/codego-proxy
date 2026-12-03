@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LightShi233/codego-proxy/internal/config"
 	"github.com/LightShi233/codego-proxy/internal/httputil"
 )
 
@@ -21,25 +20,13 @@ func (s *Server) handleDashboard(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, dashboardHTML)
 }
 
-// settingsView is the settings payload with the API key masked for display.
-type settingsView struct {
-	config.Settings
-	APIKeySet bool `json:"apiKeySet"`
-}
-
-func maskSettings(s config.Settings) settingsView {
-	view := settingsView{Settings: s}
-	view.APIKey = ""
-	view.APIKeySet = s.APIKey != ""
-	return view
-}
-
 func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
-	httputil.WriteJSON(w, http.StatusOK, maskSettings(s.store.Get()))
+	httputil.WriteJSON(w, http.StatusOK, s.store.View())
 }
 
 // settingsUpdate accepts the editable fields. An empty apiKey leaves the
-// stored key unchanged; apiKeySet=false with apiKey="" clears it.
+// stored key unchanged; clearApiKey removes it. pin/pin2 set or change the
+// encryption PIN, which must be present before any secret can be stored.
 type settingsUpdate struct {
 	Host            *string `json:"host"`
 	Port            *int    `json:"port"`
@@ -49,6 +36,8 @@ type settingsUpdate struct {
 	ProxyKey        *string `json:"proxyKey"`
 	Egress          *string `json:"egress"`
 	UpstreamTimeout *string `json:"upstreamTimeout"`
+	PIN             *string `json:"pin"`
+	PIN2            *string `json:"pin2"`
 }
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +46,20 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteJSON(w, http.StatusBadRequest, errorBody("invalid JSON body", "invalid_request_error"))
 		return
 	}
+
+	// Set or change the PIN first so subsequent secrets seal under the right key.
+	if upd.PIN != nil && strings.TrimSpace(*upd.PIN) != "" {
+		pin := strings.TrimSpace(*upd.PIN)
+		if upd.PIN2 != nil && strings.TrimSpace(*upd.PIN2) != pin {
+			httputil.WriteJSON(w, http.StatusBadRequest, errorBody("两次输入的 PIN 不一致", "invalid_request_error"))
+			return
+		}
+		if err := s.store.SetPIN(pin); err != nil {
+			httputil.WriteJSON(w, http.StatusBadRequest, errorBody(err.Error(), "invalid_request_error"))
+			return
+		}
+	}
+
 	next := s.store.Get()
 	if upd.Host != nil {
 		next.Host = *upd.Host
@@ -82,21 +85,40 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		next.APIKey = *upd.APIKey
 	}
 	if err := s.store.Update(next); err != nil {
-		httputil.WriteJSON(w, http.StatusInternalServerError, errorBody(err.Error(), "internal_error"))
+		httputil.WriteJSON(w, http.StatusBadRequest, errorBody(err.Error(), "invalid_request_error"))
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, maskSettings(s.store.Get()))
+	httputil.WriteJSON(w, http.StatusOK, s.store.View())
+}
+
+// unlockRequest supplies the PIN to recover secrets held only on disk.
+type unlockRequest struct {
+	PIN string `json:"pin"`
+}
+
+func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
+	var req unlockRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
+		httputil.WriteJSON(w, http.StatusBadRequest, errorBody("invalid JSON body", "invalid_request_error"))
+		return
+	}
+	if err := s.store.Unlock(strings.TrimSpace(req.PIN)); err != nil {
+		httputil.WriteJSON(w, http.StatusUnauthorized, errorBody("PIN 错误", "authentication_error"))
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, s.store.View())
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
-	cfg := s.store.Get()
+	view := s.store.View()
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
-		"upstream":  cfg.UpstreamBase,
-		"host":      cfg.Host,
-		"port":      cfg.Port,
-		"hasKey":    cfg.APIKey != "",
-		"egress":    cfg.Egress,
-		"timeout":   cfg.UpstreamTimeout,
+		"upstream":  view.UpstreamBase,
+		"host":      view.Host,
+		"port":      view.Port,
+		"hasKey":    view.APIKeySet,
+		"locked":    view.Locked,
+		"egress":    view.Egress,
+		"timeout":   view.UpstreamTimeout,
 		"logs":      s.logs.Recent(),
 		"checkedAt": time.Now().UnixMilli(),
 	})

@@ -21,26 +21,26 @@ func main() {
 	if err != nil {
 		fatal(logger, "failed to load settings", err)
 	}
-	cfg := store.Get()
-	if cfg.APIKey == "" {
-		logger.Warn("no OpenCode Go API key configured yet; open the dashboard to add one")
+
+	// The PIN is entered in the dashboard, never on this console. When the
+	// config holds encrypted secrets, requests are served 503 until the user
+	// unlocks via the WebUI at /dashboard.
+	if store.NeedsUnlock() {
+		logger.Warn("config is locked; open the dashboard and enter the PIN to unlock")
 	}
 
+	cfg := store.Get()
 	srv := server.New(store)
 	httpServer := &http.Server{
 		Addr:              cfg.Addr(),
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 30 * time.Second,
-		// Streaming responses are long-lived; per-request contexts bound them.
-		WriteTimeout: 0,
-		IdleTimeout:  120 * time.Second,
+		WriteTimeout:      0,
+		IdleTimeout:       120 * time.Second,
 	}
 
-	// Bind before announcing so a busy port is reported once, clearly.
 	ln, err := net.Listen("tcp", cfg.Addr())
 	if err != nil && cfg.Port == config.LegacyDefaultPort {
-		// Old config still pins the legacy port (often taken by another proxy);
-		// migrate to the current default and retry once.
 		cfg.Port = config.DefaultPort
 		if uerr := store.Update(cfg); uerr == nil {
 			logger.Info("migrated legacy port to current default", "port", cfg.Port)

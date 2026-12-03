@@ -1,11 +1,12 @@
-export interface Settings {
+export interface SettingsView {
   host: string;
   port: number;
   upstreamBase: string;
-  proxyKey: string;
   egress: string;
   upstreamTimeout: string;
   apiKeySet: boolean;
+  proxyKeySet: boolean;
+  locked: boolean;
 }
 
 export interface LogEntry {
@@ -22,15 +23,11 @@ export interface Status {
   host: string;
   port: number;
   hasKey: boolean;
+  locked: boolean;
   egress: string;
   timeout: string;
   logs: LogEntry[];
   checkedAt: number;
-}
-
-export interface ModelLimit {
-  context: number;
-  output: number;
 }
 
 export interface ModelItem {
@@ -38,13 +35,11 @@ export interface ModelItem {
   name?: string;
   type?: string;
   modalities?: { input?: string[]; output?: string[] };
-  limit?: ModelLimit;
+  limit?: { context: number; output: number };
 }
 
-const BASE = '';
-
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, {
+  const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   });
@@ -64,11 +59,26 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export interface SettingsPatch {
+  host?: string;
+  port?: number;
+  upstreamBase?: string;
+  proxyKey?: string;
+  egress?: string;
+  upstreamTimeout?: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+  pin?: string;
+  pin2?: string;
+}
+
 export const api = {
   getStatus: () => req<Status>('/api/status'),
-  getSettings: () => req<Settings>('/api/settings'),
-  saveSettings: (patch: Partial<Settings> & { clearApiKey?: boolean; apiKey?: string }) =>
-    req<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
+  getSettings: () => req<SettingsView>('/api/settings'),
+  saveSettings: (patch: SettingsPatch) =>
+    req<SettingsView>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
+  unlock: (pin: string) =>
+    req<SettingsView>('/api/unlock', { method: 'POST', body: JSON.stringify({ pin }) }),
   getLogs: () => req<{ logs: LogEntry[] }>('/api/logs'),
   getModels: () => req<{ data: ModelItem[] }>('/v1/models'),
 };

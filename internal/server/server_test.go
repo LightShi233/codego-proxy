@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +17,10 @@ func newTestServer(t *testing.T, upstreamURL string) *Server {
 	st, err := config.LoadStore(filepath.Join(t.TempDir(), "qgp-config.json"))
 	if err != nil {
 		t.Fatalf("LoadStore: %v", err)
+	}
+	// A PIN is required before any secret can be stored.
+	if err := st.SetPIN("1234"); err != nil {
+		t.Fatalf("SetPIN: %v", err)
 	}
 	_ = st.Update(config.Settings{
 		Host:            "127.0.0.1",
@@ -121,6 +126,7 @@ func TestProxyKeyIsEnforced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = st.SetPIN("1234")
 	_ = st.Update(config.Settings{Host: "127.0.0.1", Port: 0, UpstreamBase: "http://127.0.0.1:1", APIKey: "k", ProxyKey: "secret"})
 	srv := New(st)
 	rec := httptest.NewRecorder()
@@ -136,6 +142,7 @@ func TestSettingsRoundTripMasksKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = st.SetPIN("1234")
 	_ = st.Update(config.Settings{Host: "127.0.0.1", Port: 8000, UpstreamBase: "https://x", APIKey: "oc_sk_secret"})
 	srv := New(st)
 
@@ -157,5 +164,70 @@ func TestSettingsRoundTripMasksKey(t *testing.T) {
 	}
 	if st.Get().Port != 8001 {
 		t.Fatalf("port not updated: %d", st.Get().Port)
+	}
+}
+
+func TestLockedStoreServes503UntilUnlocked(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "qgp-config.json")
+	st, err := config.LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SetPIN("1234")
+	_ = st.Update(config.Settings{Host: "127.0.0.1", Port: 0, UpstreamBase: "http://127.0.0.1:1", APIKey: "oc_sk_secret"})
+
+	// Reload: secrets are on disk but locked until a PIN is supplied.
+	locked, err := config.LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !locked.NeedsUnlock() {
+		t.Fatal("expected locked store after reload")
+	}
+	srv := New(locked)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("locked status = %d", rec.Code)
+	}
+
+	// Wrong PIN is rejected, correct PIN unlocks.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/unlock", strings.NewReader(`{"pin":"0000"}`)))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong pin status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/unlock", strings.NewReader(`{"pin":"1234"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unlock status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if locked.NeedsUnlock() {
+		t.Fatal("store still locked after correct PIN")
+	}
+	if locked.Get().APIKey != "oc_sk_secret" {
+		t.Fatalf("key not recovered: %q", locked.Get().APIKey)
+	}
+}
+
+func TestConfigFileHoldsNoPlaintextKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "qgp-config.json")
+	st, err := config.LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SetPIN("4821")
+	_ = st.Update(config.Settings{Host: "127.0.0.1", Port: 32130, UpstreamBase: "https://x", APIKey: "oc_sk_top_secret"})
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "oc_sk_top_secret") {
+		t.Fatalf("plaintext key found on disk: %s", raw)
+	}
+	if !strings.Contains(string(raw), "apiKeyEnc") {
+		t.Fatalf("encrypted field missing: %s", raw)
 	}
 }

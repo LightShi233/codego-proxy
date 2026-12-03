@@ -41,6 +41,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /dashboard/{$}", s.handleDashboard)
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
+	mux.HandleFunc("POST /api/unlock", s.handleUnlock)
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	return mux
@@ -76,6 +77,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 // and the upstream key comes from settings.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (upstreamKey string, ok bool) {
 	cfg := s.store.Get()
+	if s.store.NeedsUnlock() {
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, errorBody("config locked: open the dashboard and enter the PIN", "config_locked"))
+		return "", false
+	}
 	incoming := httputil.BearerToken(r)
 	if incoming == "" {
 		incoming = strings.TrimSpace(r.Header.Get("X-API-Key"))

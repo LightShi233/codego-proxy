@@ -32,8 +32,13 @@ Qoder 的 OpenAI 兼容请求，补齐这两个头，原样转发到 Go 网关�
 go run ./cmd/qoder-shim-opencode-go
 ```
 
-打开 <http://127.0.0.1:32130/dashboard>，在「配置」页填 OpenCode Go API Key 与网关地址，
-保存即生效（写入可执行文件同目录的 `qgp-config.json`），**不需要设置环境变量、不需要重启**。
+打开 <http://127.0.0.1:32130/dashboard>，在「配置」页填 OpenCode Go API Key 与网关地址。
+**首次配置密钥时必须设置一个 PIN**：密钥用 PIN 派生（PBKDF2-HMAC-SHA256）的
+AES-256-GCM 密钥加密后写入 `qgp-config.json`，**PIN 本身不落盘**。之后每次重启，
+配置处于「锁定」状态，需在 dashboard 输入 PIN 解锁，解锁前转发请求返回 503。
+
+这样拷走配置文件也拿不到明文 key。注意它挡不住运行期从本进程内存读取密钥的工具——
+能读本进程内存的程序始终能拿到解密后的 key，这是任何本地驻留方案的边界。
 
 首次运行若未配置 Key，环境变量会作为初始值兜底（`OPENCODE_API_KEY` 等），之后以文件为准。
 
@@ -53,7 +58,7 @@ go run ./cmd/qoder-shim-opencode-go
 ## Dashboard
 
 - **概览**：上游/监听/成功/失败计数、最近请求
-- **配置**：API Key、网关地址、超时、监听、本地访问密钥、出口代理；含一键复制的 Qoder Base URL
+- **配置**：API Key、PIN 解锁/设置、网关地址、超时、监听、本地访问密钥、出口代理；含一键复制的 Qoder Base URL
 - **模型**：网关实时目录（含视觉/上下文/输出上限）
 - **请求日志**：最近 256 条，内存态
 
