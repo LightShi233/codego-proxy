@@ -17,6 +17,16 @@ export interface LogEntry {
   status: number;
   stream: boolean;
   error?: string;
+  usage: { promptTokens: number; completionTokens: number; cachedTokens: number; cacheWrite: number };
+  hasUsage: boolean;
+}
+
+export interface Totals {
+  requests: number;
+  prompt: number;
+  cached: number;
+  completion: number;
+  cacheHitPct: number;
 }
 
 export interface Status {
@@ -28,6 +38,7 @@ export interface Status {
   egress: string;
   timeout: string;
   logs: LogEntry[];
+  totals: Totals;
   checkedAt: number;
 }
 

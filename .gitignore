@@ -43,3 +43,8 @@ web/node_modules/
 
 # local fake-gateway log
 fake_go_endpoint.log
+
+# runtime config (holds encrypted secrets and possibly local key)
+qgp-config.json
+qgp-config.json.tmp
+*.pem

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { api, type LogEntry } from '@/lib/api';
-import { formatTime, shortSession } from '@/lib/format';
+import { formatTime, shortSession, fmt } from '@/lib/format';
 import { RefreshCw } from 'lucide-react';
 
 export function LogsPage() {
@@ -45,6 +45,8 @@ export function LogsPage() {
                   <th className="px-4 py-2 font-normal">时间</th>
                   <th className="px-4 py-2 font-normal">模型</th>
                   <th className="px-4 py-2 font-normal">会话</th>
+                  <th className="px-4 py-2 font-normal">缓存/输入</th>
+                  <th className="px-4 py-2 font-normal">输出</th>
                   <th className="px-4 py-2 font-normal">状态</th>
                   <th className="px-4 py-2 font-normal">错误</th>
                 </tr>
@@ -55,6 +57,12 @@ export function LogsPage() {
                     <td className="px-4 py-2 whitespace-nowrap">{formatTime(l.at)}</td>
                     <td className="px-4 py-2 text-[var(--fg)]">{l.model || '—'}</td>
                     <td className="px-4 py-2">{shortSession(l.session)}</td>
+                    <td className="px-4 py-2 text-[var(--fg-3)]">
+                      {l.hasUsage ? `${fmt(l.usage.cachedTokens)}/${fmt(l.usage.promptTokens)}` : '—'}
+                    </td>
+                    <td className="px-4 py-2 text-[var(--fg-3)]">
+                      {l.hasUsage ? fmt(l.usage.completionTokens) : '—'}
+                    </td>
                     <td className="px-4 py-2">
                       <span
                         className={

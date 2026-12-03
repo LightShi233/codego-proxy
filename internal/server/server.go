@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -137,10 +138,61 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.logs.Add(LogEntry{Model: model, Session: session, Status: resp.StatusCode, Stream: isSSE(resp.Header)})
+	entry := LogEntry{Model: model, Session: session, Status: resp.StatusCode, Stream: isSSE(resp.Header)}
 	copyUpstreamHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
-	relay(w, resp.Body)
+
+	if entry.Stream {
+		entry.Usage, entry.HasUsage = relayStream(w, resp.Body)
+	} else {
+		entry.Usage, entry.HasUsage = relayJSON(w, resp.Body)
+	}
+	s.logs.Add(entry)
+}
+
+// relayStream copies SSE frames to the client while scanning them for the
+// final usage chunk, returning the reported token accounting.
+func relayStream(w http.ResponseWriter, body io.Reader) (Usage, bool) {
+	flusher, _ := w.(http.Flusher)
+	var captured []byte
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				break
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			if len(captured) < 64*1024 {
+				captured = append(captured, buf[:n]...)
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return extractUsageFromSSE(captured)
+}
+
+// relayJSON buffers a non-streaming response body so usage can be parsed, then
+// writes it through unchanged.
+func relayJSON(w http.ResponseWriter, body io.Reader) (Usage, bool) {
+	raw, err := io.ReadAll(io.LimitReader(body, 32<<20))
+	if err != nil {
+		return Usage{}, false
+	}
+	if _, werr := w.Write(raw); werr != nil {
+		return Usage{}, false
+	}
+	var probe struct {
+		Usage *upstreamUsage `json:"usage"`
+	}
+	if json.Unmarshal(raw, &probe) == nil && probe.Usage != nil {
+		return toUsage(probe.Usage)
+	}
+	return Usage{}, false
 }
 
 // handleModels relays the gateway model directory. It is intentionally public

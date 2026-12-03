@@ -133,6 +133,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"egress":    view.Egress,
 		"timeout":   view.UpstreamTimeout,
 		"logs":      s.logs.Recent(),
+		"totals":    s.logs.Totals(),
 		"checkedAt": time.Now().UnixMilli(),
 	})
 }

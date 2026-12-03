@@ -19,3 +19,10 @@ export function shortSession(value: string): string {
   if (!value) return '—';
   return value.length > 18 ? value.slice(0, 14) + '…' : value;
 }
+
+export function fmt(n?: number): string {
+  if (!n) return '0';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(n);
+}

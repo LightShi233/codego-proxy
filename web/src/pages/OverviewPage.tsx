@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, PageHeader, StatCard } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { api, type Status } from '@/lib/api';
-import { formatTime, shortSession } from '@/lib/format';
+import { formatTime, shortSession, fmt } from '@/lib/format';
 import { RefreshCw } from 'lucide-react';
 
 export function OverviewPage({ onGoto }: { onGoto: (tab: 'settings' | 'logs') => void }) {
@@ -51,7 +51,12 @@ export function OverviewPage({ onGoto }: { onGoto: (tab: 'settings' | 'logs') =>
             </StatusBadge>
           }
         />
-        <StatCard label="监听" value={`${status.host}:${status.port}`} valueClassName="text-base" />
+        <StatCard
+          label="缓存命中率"
+          value={status.totals.prompt > 0 ? `${status.totals.cacheHitPct.toFixed(1)}%` : '—'}
+          sub={status.totals.prompt > 0 ? `${fmt(status.totals.cached)}/${fmt(status.totals.prompt)}` : undefined}
+          title="已缓存 prompt token / 总 prompt token"
+        />
         <StatCard label="成功请求" value={ok} />
         <StatCard label="失败请求" value={bad} />
       </div>
@@ -95,6 +100,7 @@ export function RecentTable({ logs }: { logs: Status['logs'] }) {
             <th className="px-4 py-2 font-normal">时间</th>
             <th className="px-4 py-2 font-normal">模型</th>
             <th className="px-4 py-2 font-normal">会话</th>
+            <th className="px-4 py-2 font-normal">缓存</th>
             <th className="px-4 py-2 font-normal">状态</th>
           </tr>
         </thead>
@@ -104,6 +110,9 @@ export function RecentTable({ logs }: { logs: Status['logs'] }) {
               <td className="px-4 py-2 whitespace-nowrap">{formatTime(l.at)}</td>
               <td className="px-4 py-2 text-[var(--fg)]">{l.model || '—'}</td>
               <td className="px-4 py-2">{shortSession(l.session)}</td>
+              <td className="px-4 py-2 text-[var(--fg-3)]">
+                {l.hasUsage ? `${fmt(l.usage.cachedTokens)}/${fmt(l.usage.promptTokens)}` : '—'}
+              </td>
               <td className="px-4 py-2">
                 <StatusBadge tone={l.status === 0 || l.status >= 400 ? 'err' : 'ok'}>
                   {l.status === 0 ? 'ERR' : l.status}
