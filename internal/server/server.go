@@ -19,6 +19,7 @@ type Server struct {
 	store   *config.Store
 	maxBody int64
 	logs    *LogRing
+	quota   quotaCache
 }
 
 // New builds a server bound to a settings store. Upstream clients are rebuilt
@@ -46,6 +47,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/regenerate-key", s.handleRegenerateKey)
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
+	mux.HandleFunc("GET /api/qoder/targets", s.handleQoderTargets)
+	mux.HandleFunc("POST /api/qoder/apply", s.handleQoderApply)
 	return mux
 }
 
@@ -223,7 +226,8 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := s.client()
-	resp, err := client.Do(r.Context(), http.MethodGet, client.UsageURL(), nil, "", upstreamKey)
+	session := upstream.SessionID("usage-meter")
+	resp, err := client.Do(r.Context(), http.MethodGet, client.UsageURL(), nil, session, upstreamKey)
 	if err != nil {
 		httputil.WriteJSON(w, http.StatusBadGateway, errorBody(err.Error(), "upstream_error"))
 		return

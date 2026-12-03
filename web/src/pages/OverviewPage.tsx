@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, PageHeader, StatCard } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { api, type Status } from '@/lib/api';
-import { formatTime, shortSession, fmt } from '@/lib/format';
+import { api, type Quota, type Status } from '@/lib/api';
+import { formatTime, shortSession, fmt, resetLabel } from '@/lib/format';
 import { RefreshCw } from 'lucide-react';
 
 export function OverviewPage({ onGoto }: { onGoto: (tab: 'settings' | 'logs') => void }) {
@@ -61,6 +61,8 @@ export function OverviewPage({ onGoto }: { onGoto: (tab: 'settings' | 'logs') =>
         <StatCard label="失败请求" value={bad} />
       </div>
 
+      {(status.hasKey || status.usage) && <QuotaCard usage={status.usage} error={status.usageError} />}
+
       {!status.hasKey && (
         <Card className="p-4 flex items-center justify-between gap-3">
           <div className="text-sm text-[var(--fg)]">还没有配置上游 API Key，转发会被上游拒绝。</div>
@@ -85,6 +87,55 @@ export function OverviewPage({ onGoto }: { onGoto: (tab: 'settings' | 'logs') =>
         {formatTime(new Date(status.checkedAt).toISOString())}
       </div>
     </div>
+  );
+}
+
+function QuotaCard({ usage, error }: { usage?: Quota; error?: string }) {
+  const rows = [
+    { key: 'rolling' as const, label: '5 小时限额' },
+    { key: 'weekly' as const, label: '周限额' },
+    { key: 'monthly' as const, label: '月限额' },
+  ];
+  return (
+    <Card className="p-4 flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="ds-heading text-[15px] text-[var(--fg)] m-0">限额</h2>
+        <span className="text-[11px] text-[var(--fg-3)]">来自网关 /v1/usage，每分钟刷新</span>
+      </div>
+      {error && <div className="text-[11px] text-[var(--warn)]">限额读取失败：{error}</div>}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {rows.map(({ key, label }) => {
+          const w = usage?.[key];
+          const pct = w ? Math.max(0, Math.min(100, w.percent)) : 0;
+          const tone = !w
+            ? 'var(--fg-3)'
+            : pct >= 90
+              ? 'var(--err)'
+              : pct >= 70
+                ? 'var(--warn)'
+                : 'var(--ok)';
+          return (
+            <div key={key} className="flex flex-col gap-1.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xs text-[var(--fg-2)]">{label}</span>
+                <span className="ds-mono text-sm text-[var(--fg)]">{w ? `${Math.round(pct)}%` : '—'}</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-[var(--surface-2)] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{ width: `${pct}%`, background: tone }}
+                />
+              </div>
+              <div className="text-[10px] text-[var(--fg-3)]">
+                {w
+                  ? (w.status && w.status !== 'ok' ? `${w.status} · ` : '') + resetLabel(w.resetsAt)
+                  : '不可用'}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 

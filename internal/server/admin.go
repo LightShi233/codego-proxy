@@ -122,19 +122,22 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, s.store.View())
 }
 
-func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	view := s.store.View()
+	usage, usageErr := s.usageSnapshot(r.Context())
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
-		"upstream":  view.UpstreamBase,
-		"host":      view.Host,
-		"port":      view.Port,
-		"hasKey":    view.APIKeySet,
-		"locked":    view.Locked,
-		"egress":    view.Egress,
-		"timeout":   view.UpstreamTimeout,
-		"logs":      s.logs.Recent(),
-		"totals":    s.logs.Totals(),
-		"checkedAt": time.Now().UnixMilli(),
+		"upstream":   view.UpstreamBase,
+		"host":       view.Host,
+		"port":       view.Port,
+		"hasKey":     view.APIKeySet,
+		"locked":     view.Locked,
+		"egress":     view.Egress,
+		"timeout":    view.UpstreamTimeout,
+		"logs":       s.logs.Recent(),
+		"totals":     s.logs.Totals(),
+		"usage":      usage,
+		"usageError": usageErr,
+		"checkedAt":  time.Now().UnixMilli(),
 	})
 }
 

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -76,7 +77,7 @@ func TestChatForwardsSessionAndRelaysSSE(t *testing.T) {
 	if strings.Contains(gotSession, "conversation-42") {
 		t.Fatalf("session leaked plaintext key: %q", gotSession)
 	}
-	if gotUA != "qoder-shim-opencode-go/0.2.0" {
+	if gotUA != "qoder-shim-opencode-go/0.3.0" {
 		t.Fatalf("user-agent = %q", gotUA)
 	}
 	if gotAuth != "Bearer oc_sk_test" {
@@ -239,5 +240,49 @@ func TestConfigFileHoldsNoPlaintextKey(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "apiKeyEnc") {
 		t.Fatalf("encrypted field missing: %s", raw)
+	}
+}
+
+func TestStatusIncludesGatewayUsage(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/usage" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer oc_sk_test" {
+			t.Errorf("auth = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"usage":{
+			"rolling":{"status":"ok","percent":42,"resetsAt":"2026-12-03T17:32:56.000Z"},
+			"weekly":{"status":"warn","percent":71,"resetsAt":"2026-12-07T00:00:00.000Z"},
+			"monthly":{"status":"ok","percent":3,"resetsAt":"2027-01-03T11:38:16.000Z"}
+		}}`)
+	}))
+	defer up.Close()
+
+	s := newTestServer(t, up.URL)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Usage      quotaSnapshot `json:"usage"`
+		UsageError string        `json:"usageError"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.UsageError != "" {
+		t.Fatalf("usageError = %q", payload.UsageError)
+	}
+	if payload.Usage.Rolling == nil || payload.Usage.Rolling.Percent != 42 {
+		t.Fatalf("rolling = %+v", payload.Usage.Rolling)
+	}
+	if payload.Usage.Weekly == nil || payload.Usage.Weekly.Status != "warn" {
+		t.Fatalf("weekly = %+v", payload.Usage.Weekly)
+	}
+	if payload.Usage.Monthly == nil || payload.Usage.Monthly.ResetsAt != "2027-01-03T11:38:16.000Z" {
+		t.Fatalf("monthly = %+v", payload.Usage.Monthly)
 	}
 }

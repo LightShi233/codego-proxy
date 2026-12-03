@@ -7,6 +7,7 @@ import { OverviewPage } from '@/pages/OverviewPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { LogsPage } from '@/pages/LogsPage';
 import { ModelsPage } from '@/pages/ModelsPage';
+import { QoderPage } from '@/pages/QoderPage';
 import type { TabId } from '@/lib/format';
 
 function Shell() {
@@ -19,6 +20,7 @@ function Shell() {
       {tab === 'settings' && <SettingsPage />}
       {tab === 'logs' && <LogsPage />}
       {tab === 'models' && <ModelsPage />}
+      {tab === 'qoder' && <QoderPage />}
     </AppShell>
   );
 }

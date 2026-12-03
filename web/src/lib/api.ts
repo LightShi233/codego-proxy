@@ -29,6 +29,18 @@ export interface Totals {
   cacheHitPct: number;
 }
 
+export interface QuotaWindow {
+  percent: number;
+  status: string;
+  resetsAt: string;
+}
+
+export interface Quota {
+  rolling?: QuotaWindow;
+  weekly?: QuotaWindow;
+  monthly?: QuotaWindow;
+}
+
 export interface Status {
   upstream: string;
   host: string;
@@ -39,6 +51,8 @@ export interface Status {
   timeout: string;
   logs: LogEntry[];
   totals: Totals;
+  usage?: Quota;
+  usageError?: string;
   checkedAt: number;
 }
 
@@ -47,7 +61,37 @@ export interface ModelItem {
   name?: string;
   type?: string;
   modalities?: { input?: string[]; output?: string[] };
+  capabilities?: { reasoning?: { supported?: boolean; effort?: string[] } };
   limit?: { context: number; output: number };
+}
+
+export interface QoderTarget {
+  flavor: string;
+  dir: string;
+  settingsPath: string;
+  exists: boolean;
+  lastModified: number;
+  providerCount: number;
+  shimProviderId?: string;
+}
+
+export interface QoderTargets {
+  baseUrl: string;
+  locked: boolean;
+  proxyKeySet: boolean;
+  targets: QoderTarget[];
+}
+
+export interface QoderApplyResult {
+  result: {
+    settingsPath: string;
+    providerId: string;
+    models: number;
+    backupPath?: string;
+    created: boolean;
+    updated: boolean;
+  };
+  hint: string;
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -94,4 +138,7 @@ export const api = {
   regenerateKey: () => req<SettingsView>('/api/regenerate-key', { method: 'POST' }),
   getLogs: () => req<{ logs: LogEntry[] }>('/api/logs'),
   getModels: () => req<{ data: ModelItem[] }>('/v1/models'),
+  getQoderTargets: () => req<QoderTargets>('/api/qoder/targets'),
+  applyQoder: (body: { dir: string; displayName: string; defaultModel: string; models: string[] }) =>
+    req<QoderApplyResult>('/api/qoder/apply', { method: 'POST', body: JSON.stringify(body) }),
 };
