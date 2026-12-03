@@ -1,0 +1,19 @@
+{
+  "host": "127.0.0.1",
+  "port": 32130,
+  "upstreamBase": "https://opencode.ai/inference/go",
+  "egress": "",
+  "upstreamTimeout": "30m",
+  "apiKeyEnc": {
+    "salt": "zdKq37y5D5RffW4X9YGVqA==",
+    "nonce": "yaahecrLkDqBEMAS",
+    "data": "iwDDp7U01KKLR3vlgyog6Qpm2KNPNcaGWRWiHM3h0KAog17QmTklz0UCkxg8Vo0PXU/r7JY3D0IYmxm5CJaAVnZ/xw==",
+    "iter": 210000
+  },
+  "proxyKeyEnc": {
+    "salt": "YZ60A1dQv8t39hBuzd238g==",
+    "nonce": "nGSI7H1tvGJm92Nw",
+    "data": "Ftl/v8diPIozRQLQdqzJxISS3WUvuNy3vBlDnXnmUS6NlNPk+eoQ2rHHeWonzaTCXadB5YrluBzGuihZtB7WNufDZ2s=",
+    "iter": 210000
+  }
+}

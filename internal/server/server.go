@@ -143,14 +143,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	relay(w, resp.Body)
 }
 
-// handleModels relays the gateway model directory.
+// handleModels relays the gateway model directory. It is intentionally public
+// (no local key required) so clients can discover models before they hold a
+// key, matching the gateway's own public listing. The configured upstream key
+// is used when present so a workspace-scoped listing still works.
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	upstreamKey, ok := s.authorize(w, r)
-	if !ok {
-		return
-	}
+	cfg := s.store.Get()
 	client := s.client()
-	resp, err := client.Do(r.Context(), http.MethodGet, client.ModelsURL(), nil, "", upstreamKey)
+	resp, err := client.Do(r.Context(), http.MethodGet, client.ModelsURL(), nil, "", cfg.APIKey)
 	if err != nil {
 		httputil.WriteJSON(w, http.StatusBadGateway, errorBody(err.Error(), "upstream_error"))
 		return
