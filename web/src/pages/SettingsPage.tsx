@@ -9,7 +9,6 @@ interface Draft {
   host: string;
   port: string;
   upstreamBase: string;
-  proxyKey: string;
   egress: string;
   upstreamTimeout: string;
   apiKey: string;
@@ -20,7 +19,6 @@ function toDraft(s: SettingsView): Draft {
     host: s.host,
     port: String(s.port),
     upstreamBase: s.upstreamBase,
-    proxyKey: '',
     egress: s.egress,
     upstreamTimeout: s.upstreamTimeout,
     apiKey: '',
@@ -105,7 +103,6 @@ export function SettingsPage() {
         host: draft.host,
         port: Number(draft.port) || 0,
         upstreamBase: draft.upstreamBase,
-        proxyKey: draft.proxyKey || undefined,
         egress: draft.egress,
         upstreamTimeout: draft.upstreamTimeout,
         ...(draft.apiKey ? { apiKey: draft.apiKey } : {}),
@@ -129,6 +126,19 @@ export function SettingsPage() {
       const saved = await api.saveSettings({ clearApiKey: true });
       setView(saved);
       showToast('已清除 API Key', 'success');
+    } catch (e) {
+      showToast(String((e as Error).message || e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const regen = async () => {
+    setBusy(true);
+    try {
+      const saved = await api.regenerateKey();
+      setView(saved);
+      showToast('已重新生成本地密钥', 'success');
     } catch (e) {
       showToast(String((e as Error).message || e), 'error');
     } finally {
@@ -264,15 +274,24 @@ export function SettingsPage() {
           </label>
         </div>
         <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-[var(--fg)]">本地访问密钥（可选）</span>
-          <input
-            className="ds-input text-sm px-3 py-2 w-full ds-mono"
-            placeholder={view.proxyKeySet ? '已设置（留空保持不变）' : '留空 = 不校验'}
-            value={draft.proxyKey}
-            onChange={(e) => set({ proxyKey: e.target.value })}
-            spellCheck={false}
-            autoComplete="off"
-          />
+          <span className="text-xs font-medium text-[var(--fg)]">本地访问密钥</span>
+          <div className="flex gap-2">
+            <input
+              className="ds-input text-sm px-3 py-2 flex-1 min-w-0 ds-mono"
+              readOnly
+              value={view.proxyKey || '（设置 PIN 后自动生成）'}
+              spellCheck={false}
+            />
+            <Button variant="ghost" onClick={() => copy(view.proxyKey)} disabled={!view.proxyKey}>
+              <Copy className="w-3.5 h-3.5" />
+            </Button>
+            <Button variant="subtle" onClick={regen} disabled={busy}>
+              重新生成
+            </Button>
+          </div>
+          <span className="text-[11px] text-[var(--fg-3)]">
+            客户端需带此密钥（Bearer）才能访问 /v1。首次设置 PIN 时自动随机生成。
+          </span>
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-[var(--fg)]">出口代理（可选）</span>

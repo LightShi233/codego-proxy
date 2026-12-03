@@ -4,6 +4,7 @@ export interface SettingsView {
   upstreamBase: string;
   egress: string;
   upstreamTimeout: string;
+  proxyKey: string;
   apiKeySet: boolean;
   proxyKeySet: boolean;
   locked: boolean;
@@ -79,6 +80,7 @@ export const api = {
     req<SettingsView>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
   unlock: (pin: string) =>
     req<SettingsView>('/api/unlock', { method: 'POST', body: JSON.stringify({ pin }) }),
+  regenerateKey: () => req<SettingsView>('/api/regenerate-key', { method: 'POST' }),
   getLogs: () => req<{ logs: LogEntry[] }>('/api/logs'),
   getModels: () => req<{ data: ModelItem[] }>('/v1/models'),
 };

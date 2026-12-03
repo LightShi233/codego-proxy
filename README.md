@@ -49,7 +49,7 @@ AES-256-GCM 密钥加密后写入 `qgp-config.json`，**PIN 本身不落盘**。
 | 字段 | 值 |
 |------|-----|
 | Base URL | `http://127.0.0.1:32130/v1` |
-| API Key | 未设本地访问密钥时：直接填 `oc_sk_...`（透传给上游）；设了则填本地密钥 |
+| API Key | 填 dashboard「配置」页里的本地访问密钥（`qgp_...`，首次设 PIN 自动生成，可复制） |
 | Type / Protocol | `openai-compatible` / `openai` |
 | Model | 网关模型 id，如 `hy3`、`deepseek-v4.1-flash`（以 dashboard「模型」页为准） |
 
@@ -58,7 +58,7 @@ AES-256-GCM 密钥加密后写入 `qgp-config.json`，**PIN 本身不落盘**。
 ## Dashboard
 
 - **概览**：上游/监听/成功/失败计数、最近请求
-- **配置**：API Key、PIN 解锁/设置、网关地址、超时、监听、本地访问密钥、出口代理；含一键复制的 Qoder Base URL
+- **配置**：API Key、PIN 解锁/设置、网关地址、超时、监听、本地访问密钥（首次设 PIN 自动随机生成，可复制/重新生成）、出口代理；含一键复制的 Qoder Base URL
 - **模型**：网关实时目录（含视觉/上下文/输出上限）
 - **请求日志**：最近 256 条，内存态
 

@@ -24,6 +24,19 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, s.store.View())
 }
 
+// handleRegenerateKey rotates the local access key and returns the new value.
+func (s *Server) handleRegenerateKey(w http.ResponseWriter, _ *http.Request) {
+	if s.store.NeedsUnlock() {
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, errorBody("config locked: unlock first", "config_locked"))
+		return
+	}
+	if _, err := s.store.RegenerateProxyKey(); err != nil {
+		httputil.WriteJSON(w, http.StatusBadRequest, errorBody(err.Error(), "invalid_request_error"))
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, s.store.View())
+}
+
 // settingsUpdate accepts the editable fields. An empty apiKey leaves the
 // stored key unchanged; clearApiKey removes it. pin/pin2 set or change the
 // encryption PIN, which must be present before any secret can be stored.
@@ -70,8 +83,8 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if upd.UpstreamBase != nil {
 		next.UpstreamBase = *upd.UpstreamBase
 	}
-	if upd.ProxyKey != nil {
-		next.ProxyKey = *upd.ProxyKey
+	if upd.ProxyKey != nil && strings.TrimSpace(*upd.ProxyKey) != "" {
+		next.ProxyKey = strings.TrimSpace(*upd.ProxyKey)
 	}
 	if upd.Egress != nil {
 		next.Egress = *upd.Egress

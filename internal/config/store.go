@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -150,15 +152,52 @@ func (st *Store) Unlock(pin string) error {
 }
 
 // SetPIN re-seals current secrets under a new PIN (e.g. first setup or change).
+// On first setup, if no local access key exists, a random one is generated so
+// the shim is authenticated by default instead of accepting any bearer.
 func (st *Store) SetPIN(pin string) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if strings.TrimSpace(pin) == "" {
 		return errors.New("PIN must not be empty")
 	}
+	if strings.TrimSpace(st.cur.ProxyKey) == "" {
+		key, err := GenerateProxyKey()
+		if err != nil {
+			return err
+		}
+		st.cur.ProxyKey = key
+	}
 	st.pin = pin
 	st.hasSecrets = st.cur.APIKey != "" || st.cur.ProxyKey != ""
 	return st.persistLocked(st.cur)
+}
+
+// RegenerateProxyKey replaces the local access key with a fresh random value
+// and persists it. Requires the store to be unlocked.
+func (st *Store) RegenerateProxyKey() (string, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.pin == "" {
+		return "", errors.New("store is locked; unlock with the PIN first")
+	}
+	key, err := GenerateProxyKey()
+	if err != nil {
+		return "", err
+	}
+	st.cur.ProxyKey = key
+	if err := st.persistLocked(st.cur); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// GenerateProxyKey returns a random local access key, prefixed for grepping.
+func GenerateProxyKey() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return "qgp_" + hex.EncodeToString(buf), nil
 }
 
 // Get returns a copy of the current settings. Secrets are present only when the
@@ -169,13 +208,13 @@ func (st *Store) Get() Settings {
 	return st.cur
 }
 
-// View is a masked snapshot safe to send to the dashboard: it never carries the
-// decrypted secrets, only whether a key is set and whether the store is locked.
+// View is the dashboard snapshot: the upstream API key is never included; the
+// local access key is included only while unlocked so the operator can copy it.
 type View struct {
 	Host            string `json:"host"`
 	Port            int    `json:"port"`
 	UpstreamBase    string `json:"upstreamBase"`
-	ProxyKey        string `json:"-"`
+	ProxyKey        string `json:"proxyKey"`
 	Egress          string `json:"egress"`
 	UpstreamTimeout string `json:"upstreamTimeout"`
 	APIKey          string `json:"-"`
@@ -184,19 +223,27 @@ type View struct {
 	Locked          bool   `json:"locked"`
 }
 
-// View returns the masked snapshot for the dashboard.
+// View returns the masked snapshot for the dashboard. The local access key is
+// included only when unlocked so the operator can copy it; the upstream API key
+// is never included.
 func (st *Store) View() View {
 	st.mu.RLock()
 	defer st.mu.RUnlock()
+	locked := st.hasSecrets && st.pin == ""
+	proxyKey := ""
+	if !locked {
+		proxyKey = st.cur.ProxyKey
+	}
 	return View{
 		Host:            st.cur.Host,
 		Port:            st.cur.Port,
 		UpstreamBase:    st.cur.UpstreamBase,
 		Egress:          st.cur.Egress,
 		UpstreamTimeout: st.cur.UpstreamTimeout,
+		ProxyKey:        proxyKey,
 		APIKeySet:       st.cur.APIKey != "",
 		ProxyKeySet:     st.cur.ProxyKey != "",
-		Locked:          st.hasSecrets && st.pin == "",
+		Locked:          locked,
 	}
 }
 
@@ -206,6 +253,13 @@ func (st *Store) Update(next Settings) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.cur = normalize(next)
+	// Keep the local access key populated once a PIN exists so the shim stays
+	// authenticated by default instead of accepting any bearer.
+	if st.pin != "" && strings.TrimSpace(st.cur.ProxyKey) == "" {
+		if key, err := GenerateProxyKey(); err == nil {
+			st.cur.ProxyKey = key
+		}
+	}
 	return st.persistLocked(st.cur)
 }
 

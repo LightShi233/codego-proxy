@@ -12,13 +12,16 @@ import (
 	"github.com/LightShi233/codego-proxy/internal/config"
 )
 
+const testProxyKey = "qgp_test_key"
+
 func newTestServer(t *testing.T, upstreamURL string) *Server {
 	t.Helper()
 	st, err := config.LoadStore(filepath.Join(t.TempDir(), "qgp-config.json"))
 	if err != nil {
 		t.Fatalf("LoadStore: %v", err)
 	}
-	// A PIN is required before any secret can be stored.
+	// A PIN is required before any secret can be stored; SetPIN also mints a
+	// random local key, which we then pin to a known value for the tests.
 	if err := st.SetPIN("1234"); err != nil {
 		t.Fatalf("SetPIN: %v", err)
 	}
@@ -27,9 +30,16 @@ func newTestServer(t *testing.T, upstreamURL string) *Server {
 		Port:            0,
 		UpstreamBase:    upstreamURL,
 		APIKey:          "oc_sk_test",
+		ProxyKey:        testProxyKey,
 		UpstreamTimeout: "30s",
 	})
 	return New(st)
+}
+
+func authReq(method, target string, body string) *http.Request {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+testProxyKey)
+	return req
 }
 
 func TestChatForwardsSessionAndRelaysSSE(t *testing.T) {
@@ -52,7 +62,7 @@ func TestChatForwardsSessionAndRelaysSSE(t *testing.T) {
 
 	srv := newTestServer(t, up.URL)
 	body := `{"model":"hy3","stream":true,"messages":[{"role":"user","content":"hello"}]}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req := authReq(http.MethodPost, "/v1/chat/completions", body)
 	req.Header.Set("Session-Id", "conversation-42")
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -92,7 +102,7 @@ func TestChatSessionIsStableAcrossTurns(t *testing.T) {
 	srv := newTestServer(t, up.URL)
 	for _, msg := range []string{"first", "second"} {
 		body := `{"model":"hy3","messages":[{"role":"user","content":"` + msg + `"}]}`
-		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		req := authReq(http.MethodPost, "/v1/chat/completions", body)
 		req.Header.Set("Session-Id", "same-conversation")
 		srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
 	}
@@ -109,7 +119,7 @@ func TestUpstreamErrorStatusIsPreserved(t *testing.T) {
 	defer up.Close()
 
 	srv := newTestServer(t, up.URL)
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"hy3","messages":[]}`))
+	req := authReq(http.MethodPost, "/v1/chat/completions", `{"model":"hy3","messages":[]}`)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 
