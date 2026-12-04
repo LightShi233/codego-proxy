@@ -1,4 +1,4 @@
-export type TabId = 'overview' | 'settings' | 'logs' | 'models' | 'qoder';
+export type TabId = 'overview' | 'settings' | 'logs' | 'models' | 'qoder' | 'dsh';
 
 export async function copyText(text: string): Promise<boolean> {
   try {

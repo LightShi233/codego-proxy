@@ -1,8 +1,9 @@
 # qoder-shim-opencode-go
 
-> **状态：0.3.0，已用真实 OpenCode Go 账号跑通端到端对话，并支持一键写入 Qoder 配置。**
+> **状态：0.3.0，已用真实 OpenCode Go 账号跑通端到端对话，支持 Qoder / dsh 一键接入。**
 > 真实 key 下多轮对话正常返回，prompt 缓存命中率实测 87%–97%；模型目录、PIN 锁定/解锁、
-> dashboard、Qoder 一键接入（探测 → 选模型 → 写入 → 备份）均已验证。仍未实测的部分见文末「验证到什么程度」。
+> dashboard、Qoder 与 dsh 一键写入（探测 → 选模型 → 写入 → 备份）、限额卡片均已验证。
+> 仍未实测的部分见文末「验证到什么程度」。
 
 把 [OpenCode Go](https://opencode.ai/docs/go/) 接到 Qoder 的本地轻量 shim。
 
@@ -25,11 +26,19 @@ Qoder 的 OpenAI 兼容请求，补齐这两个头，原样转发到 Go 网关�
 - **一键接入 Qoder**：探测 `~/.qoder-cn` / `~/.qoder`，把 Base URL、本地密钥、
   模型列表写进 Qoder 的 `settings.json`；按网关元数据填 `vision`、
   `thinking.supportedEffortLevels`、上下文与输出上限，写入前自动备份
-- 内置 dashboard：概览、配置、模型目录、Qoder 接入、请求日志（含缓存命中率）
+- **一键接入 dsh**：把同一条目写进 `$DSH_HOME/cordis.patch.yml`，用
+  `@deepseek-ai/dsh-llm-pi-ai/provider` 声明一个 provider，自动带上模型能力与
+  `off: none` 思考档；dsh 配置是明文 YAML，dashboard 会提示风险
+- 兼容修正（**hack**）：tool 消息的 `content` 是数组时，文本压成字符串，图片搬到
+  紧随工具结果的合成 user 消息（`image_url`）里；详见下方「兼容 hack」；健康请求
+  仍逐字节原样转发
+- 内置 dashboard：概览、配置、模型目录、Qoder 接入、dsh 接入、请求日志（含缓存命中率）
 
 不做：
 
-- 不做请求体改写、参数收敛、模型映射、账号池、OAuth、计费
+- 不做常规请求体改写、参数收敛、模型映射、账号池、OAuth、计费；唯一例外是
+  tool 消息 `content` 数组的规范化——文本压成字符串、图片移到随后的 user 消息，
+  且健康请求不重编码
 - 不做 Responses / Anthropic / Gemini 协议翻译（Qoder 走的是 chat completions）
 
 ## 快速开始
@@ -90,12 +99,76 @@ AES-256-GCM 密钥加密后写入 `qgp-config.json`，**PIN 本身不落盘**。
 
 多模态：把该模型 `capabilities.vision` 设为 `true`，并选网关标注 image 输入的模型。
 
+## 接到 DeepSeek Harness（dsh）
+
+dashboard 的「dsh 接入」页写入 `$DSH_HOME/cordis.patch.yml`（默认 `~/.dsh/cordis.patch.yml`），
+追加或原地更新一个 loader entry（`@deepseek-ai/dsh-llm-pi-ai/provider` 行）：
+
+```yaml
+- id: llm-pi-ai-qgp
+  name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+  config:
+    provider: qgp
+    displayName: OpenCode Go
+    api: openai-completions
+    baseURL: http://127.0.0.1:32130/v1
+    headers:
+      Authorization: Bearer qgp_...
+    models:
+      - id: deepseek-v4.1-flash
+        contextWindow: 1000000
+        maxTokens: 384000
+        input: [text, image]
+        reasoningEfforts:
+          off: none
+          low: low
+          high: high
+          max: max
+```
+
+home patch 对所有 profile 生效；重复写入会原地更新同一个 entry，重启 dsh 后生效。
+`apiKeyEnv` 省略，认证由 `headers.Authorization` 承担（pi-ai 接受显式 Authorization）；
+`off: none` 把 dsh 的关闭档映射到网关实测可用的 `reasoning_effort:"none"`。
+
+**dsh 采用明文密钥，谨慎使用**：这条路径没有加密凭据存储，本地 `qgp_` key 会以明文
+`Authorization` 头落在 YAML 里，任何能读该文件的程序都能拿到。上游 OpenCode key
+仍只在本 shim 内以 PIN 加密的密文保存，不会写进 dsh。
+dsh 原生自带 `opencode-go` provider 与 `x-opencode-session` 注入，若直连官方网关则不需要本 shim。
+
+## 兼容 hack：tool 结果里的图片
+
+**这是一个 hack，不是协议翻译。** Qoder 只在工具结果包含图片时，把
+`role: "tool"` 的 `content` 发成数组；OpenCode Go 的 DeepSeek 后端只接受字符串，
+原样转发会 422（`messages.N.tool.content.str: Input should be a valid string`），
+整轮请求失败。
+
+shim 的做法：
+
+1. tool `content` 数组里的文本拼成字符串，末尾加
+   `[N image(s) attached in the following user message]`
+2. 把该工具段里的图片收集起来，在**连续 tool 消息之后**插入一条合成的 `user`
+   消息：`Images returned by tool calls:` + 原始 `image_url`；Anthropic 风格的
+   base64 `source` 会转成 data URI
+3. 没有数组 content 的请求完全不动——不解析、不重编码，保持逐字节透传
+
+代价与边界：
+
+- 模型看到的是「用户发来的图」，而不是「工具返回的图」，语义略有偏移
+- 合成 user 消息只出现在向上游的请求里，不写回 Qoder 会话；每轮按同一规则重建，
+  所以缓存前缀是稳定的
+- 会多花一点 token（一句提示 + 图片本身）
+- 目标模型必须支持图片输入；不支持时上游仍会拒绝（不转换的话原本也会失败）
+- 若 Qoder 改为直接发字符串，或网关接受数组，这段 hack 应删除
+
+已用真实网关验证过该形状：tool 文本 + 后续 user 图片消息返回 200，模型能看到图。
+
 ## Dashboard
 
 - **概览**：5 小时/周/月限额（来自网关 `/v1/usage`，60 秒缓存）、缓存命中率、成功/失败计数、最近请求（含每条 cached/输入）
 - **配置**：API Key、PIN 解锁/设置、网关地址、超时、监听、本地访问密钥（首次设 PIN 自动随机生成，可复制/重新生成）、出口代理；含一键复制的 Qoder Base URL
 - **模型**：网关实时目录（含视觉/上下文/输出上限）
 - **Qoder 接入**：探测本机 Qoder 安装、勾选模型、一键写入 `settings.json`（自动备份，可原地更新）
+- **dsh 接入**：探测 `$DSH_HOME`、勾选模型、写入 `cordis.patch.yml`（明文 YAML 风险提示）
 - **请求日志**：最近 256 条，内存态，显示 `缓存/输入`、输出、状态
 
 ## 环境变量（仅首次初始化）
@@ -138,14 +211,20 @@ go build ./...
   windows/amd64、darwin/arm64 交叉编译通过（纯标准库，无平台专属代码）
 - 单测：会话头映射与跨轮稳定、请求体不变、SSE 透传、错误透传、本地鉴权、
   设置掩码往返、usage 解析（含 >64KB 长流末帧）、命中率计算；Qoder 配置合并、
-  已有 provider 复用、非法 JSON 不覆盖、能力字段映射
+  已有 provider 复用、非法 JSON 不覆盖、能力字段映射；dsh patch 合并/原地更新/
+  保留其它 entry/拒绝非数组文件；tool 图片迁移到 user 消息、content 压平、
+  健康请求字节不变
 - **真实 key 端到端**：Qoder → shim → OpenCode Go，多轮对话 200；模型目录 36 个；
   实测缓存命中率 87.5%（单轮最高 96.8%）
 - 假网关：头契约（缺 session/UA/鉴权即 403）、多模态请求体逐字节原样、session 稳定
 - PIN 加密：磁盘无明文 key、重启锁定、错 PIN 401、对 PIN 解锁、自动随机本地密钥
-- Dashboard：概览/配置/模型/Qoder 接入/日志实机渲染，配置落盘与热生效
+- Dashboard：概览/配置/模型/Qoder 接入/dsh 接入/日志实机渲染，配置落盘与热生效
 - **Qoder 一键接入**：探测 CN/国际版目录、按网关目录生成 vision/思考档位、
   合并写入并备份、已有同端口 provider 原地更新；浏览器里实际点击写入并核对落盘结果
+- **dsh 一键接入**：探测 `$DSH_HOME` 与 profiles、写入后 YAML 可解析、
+  重复写入原地更新；浏览器里实际点击写入并核对文件
+- **tool 图片迁移 hack**：真实网关接受「tool 文本 + 后续 user 图片消息」的形状，
+  模型回复确认看到了图片
 
 尚未实测：
 
@@ -154,6 +233,9 @@ go build ./...
   但未在真实链路上跑子代理任务实测
 - 一键写入后由 **Qoder 本体加载新 provider**：schema 取自本机运行时校验逻辑，
   写入文件已验证，但尚未重启 Qoder 实测模型选择器渲染
+- **dsh 本体加载新 provider**：写入文件已验证并解析通过，但尚未重启 dsh 实测
+- tool content 规范化：单测覆盖图片迁移、分组、base64 转换与幂等，尚未在真实 key
+  链路上重放原始 422 请求
 - Linux 上仅交叉编译，未在 Linux 实机运行
 
 ## 来源与许可

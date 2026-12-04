@@ -49,6 +49,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("GET /api/qoder/targets", s.handleQoderTargets)
 	mux.HandleFunc("POST /api/qoder/apply", s.handleQoderApply)
+	mux.HandleFunc("GET /api/dsh/targets", s.handleDshTargets)
+	mux.HandleFunc("POST /api/dsh/apply", s.handleDshApply)
 	return mux
 }
 
@@ -116,6 +118,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteJSON(w, status, errorBody(err.Error(), "invalid_request_error"))
 		return
 	}
+	body = normalizeToolContent(body)
 
 	sessionKey, _ := sessionpin.Key(r.Header, upstream.DecodePromptCacheKey(body), messagesOf(body))
 	session := upstream.SessionID(sessionKey)

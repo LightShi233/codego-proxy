@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutDashboard, ListTree, Moon, Settings, Sun, Boxes, Plug } from 'lucide-react';
+import { LayoutDashboard, ListTree, Moon, Settings, Sun, Boxes, Plug, SquareTerminal } from 'lucide-react';
 import type { ThemeId } from '@/hooks/useTheme';
 import type { TabId } from '@/lib/format';
 
@@ -14,6 +14,7 @@ const NAV: NavItem[] = [
   { id: 'settings', label: '配置', icon: Settings },
   { id: 'models', label: '模型', icon: Boxes },
   { id: 'qoder', label: 'Qoder 接入', icon: Plug },
+  { id: 'dsh', label: 'dsh 接入', icon: SquareTerminal },
   { id: 'logs', label: '请求日志', icon: ListTree },
 ];
 

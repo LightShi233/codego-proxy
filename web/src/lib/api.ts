@@ -94,6 +94,32 @@ export interface QoderApplyResult {
   hint: string;
 }
 
+export interface DshTarget {
+  home: string;
+  patchPath: string;
+  exists: boolean;
+  profiles: string[];
+  managed: boolean;
+}
+
+export interface DshTargets {
+  baseUrl: string;
+  locked: boolean;
+  proxyKeySet: boolean;
+  targets: DshTarget[];
+}
+
+export interface DshApplyResult {
+  result: {
+    patchPath: string;
+    backupPath?: string;
+    models: number;
+    created: boolean;
+    updated: boolean;
+  };
+  hint: string;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json' },
@@ -141,4 +167,7 @@ export const api = {
   getQoderTargets: () => req<QoderTargets>('/api/qoder/targets'),
   applyQoder: (body: { dir: string; displayName: string; defaultModel: string; models: string[] }) =>
     req<QoderApplyResult>('/api/qoder/apply', { method: 'POST', body: JSON.stringify(body) }),
+  getDshTargets: () => req<DshTargets>('/api/dsh/targets'),
+  applyDsh: (body: { dir: string; displayName: string; models: string[] }) =>
+    req<DshApplyResult>('/api/dsh/apply', { method: 'POST', body: JSON.stringify(body) }),
 };
